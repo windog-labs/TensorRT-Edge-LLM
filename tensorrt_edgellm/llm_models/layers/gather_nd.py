@@ -30,10 +30,16 @@ from torch.onnx import symbolic_helper
 
 from ...common import ONNX_OPSET_VERSION
 
+# torch 2.6+: GraphContext in jit_utils; torch 2.9+: in torchscript_exporter.jit_utils
+try:
+    _GraphContext = torch.onnx._internal.jit_utils.GraphContext
+except AttributeError:
+    _GraphContext = torch.onnx._internal.torchscript_exporter.jit_utils.GraphContext
+
 
 @symbolic_helper.parse_args("v", "v", "i")
 def symbolic_gather_nd(
-    g: torch.onnx._internal.torchscript_exporter.jit_utils.GraphContext,
+    g: _GraphContext,
     value: torch._C.Value,
     indices: torch._C.Value,
     batch_dims: int,

@@ -18,8 +18,20 @@ from typing import Any, Dict
 from ..version import __version__
 
 
+def _normalize_config_for_rope(config_dict: Dict[str, Any]) -> None:
+    """Normalize config: transformers 5.x uses rope_parameters, flatten to rope_theta/rope_scaling."""
+    if "rope_theta" not in config_dict and "rope_parameters" in config_dict:
+        rp = config_dict["rope_parameters"]
+        if isinstance(rp, dict):
+            config_dict["rope_theta"] = rp.get("rope_theta", 10000.0)
+            config_dict["rope_scaling"] = rp.get("rope_scaling")
+    if "rope_scaling" not in config_dict:
+        config_dict["rope_scaling"] = None
+
+
 def _export_native_llm_config(config_dict: Dict[str, Any]) -> Dict[str, Any]:
     """Export LLM configuration with required fields."""
+    _normalize_config_for_rope(config_dict)
     required_fields = [
         "vocab_size", "max_position_embeddings", "hidden_size",
         "intermediate_size", "num_hidden_layers", "num_attention_heads",
@@ -64,6 +76,7 @@ def _export_native_llm_config(config_dict: Dict[str, Any]) -> Dict[str, Any]:
 
 def _export_eagle_base_config(config_dict: Dict[str, Any]) -> Dict[str, Any]:
     """Export EAGLE base configuration with required fields."""
+    _normalize_config_for_rope(config_dict)
     required_fields = [
         "vocab_size", "max_position_embeddings", "hidden_size",
         "intermediate_size", "num_hidden_layers", "num_attention_heads",
@@ -97,6 +110,7 @@ def _export_eagle_base_config(config_dict: Dict[str, Any]) -> Dict[str, Any]:
 
 def _export_eagle_draft_config(config_dict: Dict[str, Any]) -> Dict[str, Any]:
     """Export EAGLE draft configuration with required fields."""
+    _normalize_config_for_rope(config_dict)
     required_fields = [
         "hidden_size", "max_position_embeddings", "intermediate_size",
         "num_hidden_layers", "num_attention_heads", "num_key_value_heads",

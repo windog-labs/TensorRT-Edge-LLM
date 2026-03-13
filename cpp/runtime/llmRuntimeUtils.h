@@ -89,6 +89,11 @@ struct LLMGenerationRequest
     bool enableThinking{false};
     // Always disable speculative decoding for this request even if Eagle Draft engine is loaded.
     bool disableSpecDecode{false};
+    // When true, do not stop on EOS; generate exactly maxGenerateLength tokens (for fair benchmarking).
+    bool ignoreStopTokens{false};
+    // When non-empty, use these token IDs directly as prefill input (skip chat template & tokenization).
+    // Enables fair benchmark with Edge-FM using identical prefill tokens.
+    std::vector<std::vector<int32_t>> inputTokenIds{};
 };
 
 /*! \brief LLM Generation Response structure

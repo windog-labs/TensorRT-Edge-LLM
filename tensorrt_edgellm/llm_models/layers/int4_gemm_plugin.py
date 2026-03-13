@@ -39,6 +39,12 @@ from torch.onnx.symbolic_helper import _get_tensor_sizes
 
 from ...common import ONNX_OPSET_VERSION
 
+# torch 2.6+: GraphContext in jit_utils; torch 2.9+: in torchscript_exporter.jit_utils
+try:
+    _GraphContext = torch.onnx._internal.jit_utils.GraphContext
+except AttributeError:
+    _GraphContext = torch.onnx._internal.torchscript_exporter.jit_utils.GraphContext
+
 # Define ONNX OpSchema for Int4GroupwiseGemmPlugin
 int4_gemm_plugin_schema = OpSchema(
     name="Int4GroupwiseGemmPlugin",
@@ -102,7 +108,7 @@ onnx.defs.register_schema(int4_gemm_plugin_schema)
 
 @symbolic_helper.parse_args("v", "v", "v", "i", "i", "i")
 def symbolic_int4_gemm_plugin(
-    g: torch.onnx._internal.torchscript_exporter.jit_utils.GraphContext,
+    g: _GraphContext,
     input: torch._C.Value,
     qweight: torch._C.Value,
     scales: torch._C.Value,

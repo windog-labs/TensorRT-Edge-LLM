@@ -192,11 +192,14 @@ LLMInferenceRuntime::LLMInferenceRuntime(std::string const& engineDir, std::stri
 
 bool LLMInferenceRuntime::examineRequest(LLMGenerationRequest const& request)
 {
-    int32_t const activeBatchSize = static_cast<int32_t>(request.requests.size());
-
+    int32_t activeBatchSize = static_cast<int32_t>(request.requests.size());
+    if (!request.inputTokenIds.empty())
+    {
+        activeBatchSize = static_cast<int32_t>(request.inputTokenIds.size());
+    }
     if (activeBatchSize == 0)
     {
-        LOG_ERROR("LLMInferenceRuntime(): The request is empty with no requests supplied.");
+        LOG_ERROR("LLMInferenceRuntime(): The request is empty with no requests or inputTokenIds supplied.");
         return false;
     }
 
@@ -327,70 +330,81 @@ bool LLMInferenceRuntime::handleRequest(
         return false;
     }
 
-    int32_t const activeBatchSize = static_cast<int32_t>(request.requests.size());
+    int32_t const activeBatchSize = request.inputTokenIds.empty()
+        ? static_cast<int32_t>(request.requests.size())
+        : static_cast<int32_t>(request.inputTokenIds.size());
 
-    // Apply chat template, extract system prompts, and optionally save KVCache
-    request.formattedRequests.resize(activeBatchSize);
-    batchSystemPrompts.reserve(activeBatchSize);
-
-    for (int32_t i = 0; i < activeBatchSize; ++i)
+    if (!request.inputTokenIds.empty())
     {
-        // Apply chat template
-        mTokenizer->applyChatTemplate(request.requests[i], request.formattedRequests[i], request.applyChatTemplate,
-            request.addGenerationPrompt, request.enableThinking);
-
-        // Extract system prompt
-        batchSystemPrompts.emplace_back(request.formattedRequests[i].formattedSystemPrompt);
-
-        // Save KVCache if requested
-        if (request.saveSystemPromptKVCache)
-        {
-            if (mMultimodalRunner)
-            {
-                mMultimodalRunner->preprocessSystemPrompt(
-                    batchSystemPrompts[i], mTokenizer.get(), mLLMEngineRunner->getRopeCosSinCacheTensor(), stream);
-            }
-            bool const saveCacheStatus = genAndSaveSystemPromptKVCache(batchSystemPrompts[i], loraWeightsName, stream);
-            if (!saveCacheStatus)
-            {
-                LOG_WARNING(
-                    "Failed to save system prompt KVCache. Continue to handle the request without saving the system "
-                    "prompt KVCache.");
-            }
-        }
-    }
-
-    // Preprocess user prompts and encode them.
-    if (!mMultimodalRunner)
-    {
-        batchedInputIds.reserve(activeBatchSize);
-        for (int32_t i = 0; i < activeBatchSize; ++i)
-        {
-            batchedInputIds.emplace_back(
-                mTokenizer->encode(request.formattedRequests[i].formattedCompleteRequest, true));
-            if (batchedInputIds[i].empty())
-            {
-                LOG_ERROR("Failed to encode input text for request %d in batch", i);
-                return false;
-            }
-        }
+        // Use provided token IDs directly (skip chat template & tokenization)
+        batchedInputIds = request.inputTokenIds;
+        batchSystemPrompts.assign(activeBatchSize, "");
     }
     else
     {
-        // Mark multimodal preprocessing and inference for NVTX profiling
-        NVTX_SCOPED_RANGE(nvtx_multimodal, "MULTIMODAL_PROCESSING", nvtx_colors::ORANGE);
-        if (!mMultimodalRunner->preprocess(
-                request, batchedInputIds, mTokenizer.get(), mLLMEngineRunner->getRopeCosSinCacheTensor(), stream))
+        // Apply chat template, extract system prompts, and optionally save KVCache
+        request.formattedRequests.resize(activeBatchSize);
+        batchSystemPrompts.reserve(activeBatchSize);
+
+        for (int32_t i = 0; i < activeBatchSize; ++i)
         {
-            LOG_ERROR(
-                "LLMInferenceRuntime(): Multimodal input request processing failed. This request cannot be handled.");
-            return false;
+            // Apply chat template
+            mTokenizer->applyChatTemplate(request.requests[i], request.formattedRequests[i], request.applyChatTemplate,
+                request.addGenerationPrompt, request.enableThinking);
+
+            // Extract system prompt
+            batchSystemPrompts.emplace_back(request.formattedRequests[i].formattedSystemPrompt);
+
+            // Save KVCache if requested
+            if (request.saveSystemPromptKVCache)
+            {
+                if (mMultimodalRunner)
+                {
+                    mMultimodalRunner->preprocessSystemPrompt(
+                        batchSystemPrompts[i], mTokenizer.get(), mLLMEngineRunner->getRopeCosSinCacheTensor(), stream);
+                }
+                bool const saveCacheStatus = genAndSaveSystemPromptKVCache(batchSystemPrompts[i], loraWeightsName, stream);
+                if (!saveCacheStatus)
+                {
+                    LOG_WARNING(
+                        "Failed to save system prompt KVCache. Continue to handle the request without saving the system "
+                        "prompt KVCache.");
+                }
+            }
         }
 
-        if (!mMultimodalRunner->infer(stream))
+        // Preprocess user prompts and encode them.
+        if (!mMultimodalRunner)
         {
-            LOG_ERROR("LLMInferenceRuntime(): Multimodal inference failed. This request cannot be handled.");
-            return false;
+            batchedInputIds.reserve(activeBatchSize);
+            for (int32_t i = 0; i < activeBatchSize; ++i)
+            {
+                batchedInputIds.emplace_back(
+                    mTokenizer->encode(request.formattedRequests[i].formattedCompleteRequest, true));
+                if (batchedInputIds[i].empty())
+                {
+                    LOG_ERROR("Failed to encode input text for request %d in batch", i);
+                    return false;
+                }
+            }
+        }
+        else
+        {
+            // Mark multimodal preprocessing and inference for NVTX profiling
+            NVTX_SCOPED_RANGE(nvtx_multimodal, "MULTIMODAL_PROCESSING", nvtx_colors::ORANGE);
+            if (!mMultimodalRunner->preprocess(
+                    request, batchedInputIds, mTokenizer.get(), mLLMEngineRunner->getRopeCosSinCacheTensor(), stream))
+            {
+                LOG_ERROR(
+                    "LLMInferenceRuntime(): Multimodal input request processing failed. This request cannot be handled.");
+                return false;
+            }
+
+            if (!mMultimodalRunner->infer(stream))
+            {
+                LOG_ERROR("LLMInferenceRuntime(): Multimodal inference failed. This request cannot be handled.");
+                return false;
+            }
         }
     }
 
@@ -444,10 +458,13 @@ bool LLMInferenceRuntime::handleRequest(
             if (!finishedStates[i])
             {
                 outputIds[i].push_back(hostSelectedTokenIdsData[i]);
-                finishedStates[i] = hostSelectedTokenIdsData[i] == mTokenizer->getEosId();
-                if (finishedStates[i])
+                if (!request.ignoreStopTokens)
                 {
-                    unFinishedBatchNum--;
+                    finishedStates[i] = hostSelectedTokenIdsData[i] == mTokenizer->getEosId();
+                    if (finishedStates[i])
+                    {
+                        unFinishedBatchNum--;
+                    }
                 }
             }
         }
