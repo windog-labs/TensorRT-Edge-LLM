@@ -29,14 +29,23 @@ from typing import List, Optional, Tuple, Union
 
 import torch
 import torch.nn as nn
-from modelopt.torch.quantization.utils import is_quantized_linear
 from safetensors.torch import safe_open
 from transformers import (AutoConfig, AutoModelForCausalLM,
                           AutoModelForImageTextToText, AutoProcessor,
                           AutoTokenizer, PreTrainedModel)
 
-from .models.eagle3_draft import Eagle3DraftModel
 from .models.llm_model import EdgeLLMModelForCausalLM
+
+try:
+    from modelopt.torch.quantization.utils import is_quantized_linear
+except ModuleNotFoundError:
+    def is_quantized_linear(module: nn.Module) -> bool:
+        return False
+
+try:
+    from .models.eagle3_draft import Eagle3DraftModel
+except ModuleNotFoundError:
+    Eagle3DraftModel = None
 
 
 def is_nvfp4_linear(module: nn.Module) -> bool:
@@ -408,6 +417,10 @@ def load_eagle3_draft_model(draft_model_dir: str, base_model_dir: str,
     Returns:
         nn.Module: Draft model
     """
+    if Eagle3DraftModel is None:
+        raise ModuleNotFoundError(
+            "EAGLE3 draft export requires NVIDIA ModelOpt dependencies."
+        )
     print(f"Loading eagle3 draft model from {draft_model_dir}")
     # Convert dtype string to torch dtype
     if dtype == "fp16":

@@ -153,7 +153,8 @@ attention_plugin_schema = OpSchema(
         ),
     ],
 )
-onnx.defs.register_schema(attention_plugin_schema)
+if hasattr(onnx.defs, "register_schema"):
+    onnx.defs.register_schema(attention_plugin_schema)
 
 
 @symbolic_helper.parse_args("v", "v", "v", "v", "v", "i", "i", "b", "i", "b",

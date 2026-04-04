@@ -106,28 +106,50 @@ Example Usage:
         )
 """
 
-from .onnx_export.audio_export import audio_export
-from .onnx_export.llm_export import export_draft_model, export_llm_model
-from .onnx_export.lora import (insert_lora_and_save,
-                               process_lora_weights_and_save)
-from .onnx_export.visual_export import visual_export
-from .quantization.llm_quantization import (quantize_and_save_draft,
-                                            quantize_and_save_llm)
-from .vocab_reduction.vocab_reduction import reduce_vocab_size
+__all__ = []
+
+try:
+    from .onnx_export.audio_export import audio_export
+    __all__.append("audio_export")
+except ModuleNotFoundError:
+    audio_export = None
+
+try:
+    from .onnx_export.llm_export import export_draft_model, export_llm_model
+    __all__.extend(["export_draft_model", "export_llm_model"])
+except ModuleNotFoundError:
+    export_draft_model = None
+    export_llm_model = None
+
+try:
+    from .onnx_export.lora import (insert_lora_and_save,
+                                   process_lora_weights_and_save)
+    __all__.extend(["insert_lora_and_save", "process_lora_weights_and_save"])
+except ModuleNotFoundError:
+    insert_lora_and_save = None
+    process_lora_weights_and_save = None
+
+try:
+    from .onnx_export.visual_export import visual_export
+    __all__.append("visual_export")
+except ModuleNotFoundError:
+    visual_export = None
+
+try:
+    from .quantization.llm_quantization import (quantize_and_save_draft,
+                                                quantize_and_save_llm)
+    __all__.extend(["quantize_and_save_llm", "quantize_and_save_draft"])
+except ModuleNotFoundError:
+    quantize_and_save_draft = None
+    quantize_and_save_llm = None
+
+try:
+    from .vocab_reduction.vocab_reduction import reduce_vocab_size
+    __all__.append("reduce_vocab_size")
+except ModuleNotFoundError:
+    reduce_vocab_size = None
 
 try:
     from .version import __version__
 except ImportError:
     __version__ = "unknown"
-
-__all__ = [
-    "quantize_and_save_llm",
-    "quantize_and_save_draft",
-    "export_draft_model",
-    "export_llm_model",
-    "visual_export",
-    "audio_export",
-    "insert_lora_and_save",
-    "process_lora_weights_and_save",
-    "reduce_vocab_size",
-]

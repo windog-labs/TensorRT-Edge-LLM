@@ -30,12 +30,16 @@ from typing import Optional, Tuple
 
 import numpy as np
 import onnx
-import onnx_graphsurgeon as gs
 import torch
 import torch.nn as nn
 from onnx.defs import OpSchema
 from torch.onnx import register_custom_op_symbolic, symbolic_helper
 from torch.onnx.symbolic_helper import _get_tensor_sizes
+
+try:
+    import onnx_graphsurgeon as gs
+except ModuleNotFoundError:
+    gs = None
 
 from ...common import ONNX_OPSET_VERSION
 
@@ -103,7 +107,8 @@ int4_gemm_plugin_schema = OpSchema(
         ),
     ],
 )
-onnx.defs.register_schema(int4_gemm_plugin_schema)
+if hasattr(onnx.defs, "register_schema"):
+    onnx.defs.register_schema(int4_gemm_plugin_schema)
 
 
 @symbolic_helper.parse_args("v", "v", "v", "i", "i", "i")
@@ -555,7 +560,7 @@ def replace_torch_quant_linear_with_plugin(model: nn.Module) -> nn.Module:
     return model
 
 
-def int4_dq_gemm_to_plugin(graph: gs.Graph) -> gs.Graph:
+def int4_dq_gemm_to_plugin(graph):
     """
     This function starts with ONNX graph containing DequantizeLinear + MatMul patterns
     and replaces them with Int4GemmPlugin operations.
@@ -567,6 +572,11 @@ def int4_dq_gemm_to_plugin(graph: gs.Graph) -> gs.Graph:
     Returns:
         gs.Graph: Graph with DequantizeLinear + MatMul patterns replaced by Int4GemmPlugin layers.
     """
+    if gs is None:
+        raise ModuleNotFoundError(
+            "INT4 GEMM ONNX graph rewriting requires onnx_graphsurgeon."
+        )
+
     from modelopt.onnx.quantization.gs_patching import patch_gs_modules
     patch_gs_modules()
 

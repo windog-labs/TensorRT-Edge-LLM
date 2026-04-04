@@ -18,9 +18,14 @@ Quantization utilities for TensorRT Edge-LLM.
 This module provides functions for quantizing LLM and visual models using NVIDIA ModelOpt.
 """
 
-from .llm_quantization import quantize_and_save_draft, quantize_and_save_llm
+__all__ = []
 
-__all__ = [
-    "quantize_and_save_llm",
-    "quantize_and_save_draft",
-]
+try:
+    from .llm_quantization import quantize_and_save_draft, quantize_and_save_llm
+    __all__.extend([
+        "quantize_and_save_llm",
+        "quantize_and_save_draft",
+    ])
+except ModuleNotFoundError:
+    quantize_and_save_draft = None
+    quantize_and_save_llm = None

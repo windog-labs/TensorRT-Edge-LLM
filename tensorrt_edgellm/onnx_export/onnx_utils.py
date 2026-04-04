@@ -18,17 +18,39 @@ import os
 import time
 
 import onnx
-import onnx_graphsurgeon as gs
 import torch
 import torch.nn as nn
-from modelopt.onnx.llm_export_utils.surgeon_utils import fold_fp8_qdq_to_dq
-from modelopt.onnx.quantization.qdq_utils import (fp4qdq_to_2dq,
-                                                  quantize_weights_to_int4,
-                                                  quantize_weights_to_mxfp8)
+
+try:
+    import onnx_graphsurgeon as gs
+except ModuleNotFoundError:
+    gs = None
+
+try:
+    from modelopt.onnx.llm_export_utils.surgeon_utils import fold_fp8_qdq_to_dq
+    from modelopt.onnx.quantization.qdq_utils import (fp4qdq_to_2dq,
+                                                      quantize_weights_to_int4,
+                                                      quantize_weights_to_mxfp8)
+except ModuleNotFoundError:
+    fold_fp8_qdq_to_dq = None
+    fp4qdq_to_2dq = None
+    quantize_weights_to_int4 = None
+    quantize_weights_to_mxfp8 = None
 
 from ..common import ONNX_OPSET_VERSION
 from ..llm_models.layers.int4_gemm_plugin import int4_dq_gemm_to_plugin
 from ..llm_models.models.llm_model import EdgeLLMModelForCausalLM
+
+
+def _require_quant_onnx_tools(feature: str) -> None:
+    if gs is None:
+        raise ModuleNotFoundError(
+            f"{feature} requires onnx_graphsurgeon, which is not installed."
+        )
+    if fold_fp8_qdq_to_dq is None:
+        raise ModuleNotFoundError(
+            f"{feature} requires NVIDIA ModelOpt ONNX helpers, which are not installed."
+        )
 
 
 def is_int4_awq_quantized(model: nn.Module) -> bool:
@@ -243,6 +265,7 @@ def export_onnx(model, inputs, output_dir, input_names, output_names,
     graph = None
 
     if is_int4_awq_quantized(model):
+        _require_quant_onnx_tools("INT4 AWQ ONNX export")
         print(
             "INT4 AWQ quantization detected in the model, compressing some weights to INT4 and inserting int4 gemm plugin"
         )
@@ -252,6 +275,7 @@ def export_onnx(model, inputs, output_dir, input_names, output_names,
         graph = gs.import_onnx(onnx_model)
         graph = int4_dq_gemm_to_plugin(graph)
     if is_fp8_quantized(model):
+        _require_quant_onnx_tools("FP8 ONNX export")
         print(
             "FP8 quantization detected in the model, compressing some weights to FP8"
         )
@@ -269,11 +293,13 @@ def export_onnx(model, inputs, output_dir, input_names, output_names,
             model.lm_head):
         onnx_model = untie_nvfp4_lm_head_initializer(onnx_model)
     if is_fp4_quantized(model):
+        _require_quant_onnx_tools("NVFP4 ONNX export")
         print(
             "NVFP4 quantization detected in the model, compressing some weights to NVFP4"
         )
         onnx_model = fp4qdq_to_2dq(onnx_model)
     if is_mxfp8_quantized(model):
+        _require_quant_onnx_tools("MXFP8 ONNX export")
         print(
             "MXFP8 quantization detected in the model, compressing some weights to MXFP8"
         )

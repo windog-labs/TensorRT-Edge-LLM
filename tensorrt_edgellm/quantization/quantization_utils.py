@@ -20,13 +20,27 @@ This module provides core quantization functionality using NVIDIA ModelOpt.
 
 from typing import Any, Dict
 
-import modelopt.torch.quantization as mtq
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
+try:
+    import modelopt.torch.quantization as mtq
+except ModuleNotFoundError:
+    mtq = None
+
+
+def _require_modelopt() -> None:
+    if mtq is None:
+        raise ModuleNotFoundError(
+            "TensorRT-Edge-LLM quantization requires NVIDIA ModelOpt. "
+            "Install modelopt to use quantization flows."
+        )
+
 
 def enable_huggingface_checkpointing_patch() -> None:
+    if mtq is None:
+        return
     from modelopt.torch.opt.plugins.huggingface import (
         _LIBRARY_CLASSES_FOR_PATCHING, _PATCHED_CLASSES,
         patch_pretrained_methods)
@@ -64,6 +78,8 @@ def quantize_model(
     Returns:
         Quantized PyTorch model
     """
+
+    _require_modelopt()
 
     # Define calibration loop
     def calibrate_loop(model: torch.nn.Module) -> None:
@@ -118,6 +134,8 @@ def quantize_draft_model(
     Returns:
         Quantized PyTorch model
     """
+
+    _require_modelopt()
 
     # Define calibration loop
     def calibrate_loop(draft_model: torch.nn.Module) -> None:
