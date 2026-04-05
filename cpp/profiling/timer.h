@@ -298,7 +298,7 @@ private:
     void recordTiming(std::string const& stageId) const;
 
     //! @brief Handle stage completion
-    void onStageComplete(std::string const& stageId);
+    void onStageComplete(std::string const& stageId, cudaStream_t stream);
 };
 
 /*!
