@@ -113,6 +113,18 @@ rt::OptionalInputTensors MultimodalRunner::getDeepstackFeatures()
     return {};
 }
 
+bool MultimodalRunner::prepareExternalInputs(std::vector<std::vector<int32_t>> const& batchInputIds,
+    std::vector<std::vector<int64_t>> const& imageGridTHWs, rt::Tensor const& imageEmbeddings,
+    rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream)
+{
+    (void) batchInputIds;
+    (void) imageGridTHWs;
+    (void) imageEmbeddings;
+    (void) ropeRotaryCosSinDevice;
+    (void) stream;
+    return false;
+}
+
 bool MultimodalRunner::preprocessSystemPrompt(std::string const& systemPrompt, tokenizer::Tokenizer const* tokenizer,
     rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream)
 {

@@ -89,6 +89,24 @@ public:
         = 0;
 
     /*!
+     * @brief Prepare multimodal state directly from precomputed image embeddings.
+     *
+     * This path is intended for fair runtime benchmarking when the caller already
+     * has token IDs and visual embeddings prepared and wants to benchmark only the
+     * LLM runtime portion.
+     *
+     * @param batchInputIds Pretokenized input IDs with image placeholder positions already expanded
+     * @param imageGridTHWs Image grid shape metadata per image, in [T, H, W]
+     * @param imageEmbeddings Precomputed visual embeddings
+     * @param ropeRotaryCosSinDevice RoPE cache tensor to populate for the LLM engine
+     * @param stream CUDA stream
+     * @return True on success, false on failure
+     */
+    virtual bool prepareExternalInputs(std::vector<std::vector<int32_t>> const& batchInputIds,
+        std::vector<std::vector<int64_t>> const& imageGridTHWs, rt::Tensor const& imageEmbeddings,
+        rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream);
+
+    /*!
      * @brief Used for KVCache saving where we need to conduct the tokenization of the system prompt and generate
      * ND-Rope parameters for the system prompt.
      * @param systemPrompt System prompt text

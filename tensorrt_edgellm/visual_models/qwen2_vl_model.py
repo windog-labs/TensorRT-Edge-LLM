@@ -25,15 +25,25 @@ TODO: Input/output names have been aligned with the old multimodal_export.py for
 import math
 from typing import Any
 
-import modelopt.torch.quantization as mtq
 import torch
 import torch.nn as nn
-from modelopt.torch.quantization.nn import TensorQuantizer
 from transformers.models.qwen2_vl.modeling_qwen2_vl import (
     Qwen2VisionTransformerPretrainedModel, Qwen2VLVisionBlock, VisionAttention,
     apply_rotary_pos_emb_vision)
 
 from ..onnx_export.onnx_utils import export_onnx
+
+try:
+    import modelopt.torch.quantization as mtq
+    from modelopt.torch.quantization.nn import TensorQuantizer
+except ModuleNotFoundError:
+    mtq = None
+
+    class TensorQuantizer(nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            raise ModuleNotFoundError(
+                "TensorRT-Edge-LLM visual quantization requires NVIDIA ModelOpt."
+            )
 
 
 class Qwen2VisionAttentionPatch(VisionAttention):
@@ -144,8 +154,9 @@ class QuantQwen2VisionAttentionPatch(Qwen2VisionAttentionPatch):
         return attn_output
 
 
-mtq.register(original_cls=Qwen2VisionAttentionPatch,
-             quantized_cls=QuantQwen2VisionAttentionPatch)
+if mtq is not None:
+    mtq.register(original_cls=Qwen2VisionAttentionPatch,
+                 quantized_cls=QuantQwen2VisionAttentionPatch)
 
 
 class Qwen2VLVisionBlockPatch(Qwen2VLVisionBlock):

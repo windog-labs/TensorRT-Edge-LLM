@@ -15,16 +15,18 @@
 """
 ONNX export utilities for TensorRT Edge-LLM.
 
-This module provides functions for exporting LLM and visual models to ONNX format
-for deployment on edge devices.
+Import visual export lazily so plain LLM export does not require optional
+multimodal quantization dependencies such as ModelOpt.
 """
 
 from .llm_export import export_draft_model, export_llm_model
-from .visual_export import visual_export
 
-__all__ = [
-    "export_draft_model",
-    "export_llm_model",
-    "visual_export",
-    "audio_export",
-]
+__all__ = ["export_draft_model", "export_llm_model", "visual_export", "audio_export"]
+
+
+def __getattr__(name):
+    if name == "visual_export":
+        from .visual_export import visual_export
+
+        return visual_export
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

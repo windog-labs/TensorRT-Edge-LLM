@@ -718,6 +718,54 @@ bool QwenViTRunner::preprocess(rt::LLMGenerationRequest const& request,
     return true;
 }
 
+bool QwenViTRunner::prepareExternalInputs(std::vector<std::vector<int32_t>> const& batchInputIds,
+    std::vector<std::vector<int64_t>> const& imageGridTHWs, rt::Tensor const& imageEmbeddings,
+    rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream)
+{
+    try
+    {
+        int64_t totalImageTokens = 0;
+        for (auto const& grid : imageGridTHWs)
+        {
+            check::check(
+                grid.size() == 3, "QwenViTRunner::prepareExternalInputs(): imageGridTHWs entries must be [T, H, W]");
+            check::check(grid[1] % mConfig.mergeSize == 0 && grid[2] % mConfig.mergeSize == 0,
+                "QwenViTRunner::prepareExternalInputs(): image grid H/W must be divisible by mergeSize");
+            totalImageTokens += grid[0] * (grid[1] / mConfig.mergeSize) * (grid[2] / mConfig.mergeSize);
+        }
+
+        auto const embeddingShape = imageEmbeddings.getShape();
+        check::check(embeddingShape.getNumDims() == 2,
+            "QwenViTRunner::prepareExternalInputs(): imageEmbeddings must be 2D [numImageTokens, hiddenSize]");
+        check::check(imageEmbeddings.getDeviceType() == rt::DeviceType::kGPU,
+            "QwenViTRunner::prepareExternalInputs(): imageEmbeddings must live on GPU");
+        check::check(imageEmbeddings.getDataType() == nvinfer1::DataType::kHALF,
+            "QwenViTRunner::prepareExternalInputs(): imageEmbeddings must be FP16");
+        check::check(embeddingShape[0] == totalImageTokens,
+            "QwenViTRunner::prepareExternalInputs(): imageEmbeddings token count does not match imageGridTHWs");
+        check::check(embeddingShape[1] == mConfig.outHiddenSize,
+            "QwenViTRunner::prepareExternalInputs(): imageEmbeddings hidden size does not match visual output size");
+
+        check::check(mOutputEmbedding.reshape({totalImageTokens, mConfig.outHiddenSize}),
+            "QwenViTRunner::prepareExternalInputs(): failed to reshape output embedding buffer");
+        if (totalImageTokens > 0)
+        {
+            CUDA_CHECK(cudaMemcpyAsync(mOutputEmbedding.rawPointer(), imageEmbeddings.rawPointer(),
+                totalImageTokens * mConfig.outHiddenSize * sizeof(half), cudaMemcpyDeviceToDevice, stream));
+        }
+
+        generateMropeParams(batchInputIds, imageGridTHWs, ropeRotaryCosSinDevice, stream);
+        mLastImageGridTHWs = imageGridTHWs;
+    }
+    catch (std::exception const& e)
+    {
+        LOG_ERROR("QwenViTRunner::prepareExternalInputs() failed: %s", e.what());
+        return false;
+    }
+
+    return true;
+}
+
 bool QwenViTRunner::preprocessSystemPrompt(std::string const& systemPrompt, tokenizer::Tokenizer const* tokenizer,
     rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream)
 {

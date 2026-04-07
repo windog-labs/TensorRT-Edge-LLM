@@ -25,8 +25,6 @@ from typing import Optional
 
 import torch
 
-from tensorrt_edgellm.quantization.visual_quantization import quantize_visual
-# Import visual model wrappers
 from tensorrt_edgellm.visual_models.internvl3_model import (
     InternVLVisionModel, export_internvl3_visual)
 from tensorrt_edgellm.visual_models.phi4mm_model import (Phi4MMVisionModel,
@@ -106,6 +104,7 @@ def visual_export(model_dir: str,
 
         # Apply quantization to wrapped model if requested
         if quantization == "fp8":
+            from tensorrt_edgellm.quantization.visual_quantization import quantize_visual
             wrapped_model = quantize_visual(wrapped_model, quantization,
                                             processor, dataset_dir)
 
@@ -123,6 +122,7 @@ def visual_export(model_dir: str,
         wrapped_model.eval().to(device)
         # Apply quantization to wrapped model if requested
         if quantization == "fp8":
+            from tensorrt_edgellm.quantization.visual_quantization import quantize_visual
             wrapped_model = quantize_visual(wrapped_model, quantization,
                                             processor, dataset_dir)
 
@@ -140,6 +140,7 @@ def visual_export(model_dir: str,
         wrapped_model.eval().to(device)
         # Apply quantization to wrapped model if requested
         if quantization == "fp8":
+            from tensorrt_edgellm.quantization.visual_quantization import quantize_visual
             wrapped_model = quantize_visual(wrapped_model, quantization,
                                             processor, dataset_dir)
 
@@ -163,6 +164,7 @@ def visual_export(model_dir: str,
         wrapped_model.eval().to(device)
         # Apply quantization to wrapped model if requested
         if quantization == "fp8":
+            from tensorrt_edgellm.quantization.visual_quantization import quantize_visual
             wrapped_model = quantize_visual(wrapped_model, quantization,
                                             processor, dataset_dir)
 
@@ -177,6 +179,7 @@ def visual_export(model_dir: str,
 
         # Apply quantization to wrapped model if requested
         if quantization == "fp8":
+            from tensorrt_edgellm.quantization.visual_quantization import quantize_visual
             wrapped_model = quantize_visual(wrapped_model, quantization,
                                             processor.image_processor,
                                             dataset_dir)
@@ -192,6 +195,7 @@ def visual_export(model_dir: str,
 
         # Apply quantization to wrapped model if requested
         if quantization == "fp8":
+            from tensorrt_edgellm.quantization.visual_quantization import quantize_visual
             wrapped_model = quantize_visual(wrapped_model, quantization,
                                             processor.image_processor,
                                             dataset_dir)

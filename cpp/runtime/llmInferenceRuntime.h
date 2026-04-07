@@ -68,6 +68,15 @@ public:
      */
     bool handleRequest(LLMGenerationRequest const& request, LLMGenerationResponse& response, cudaStream_t stream);
 
+    /*! \brief Prepare external multimodal embeddings for a later pretokenized request
+     *
+     *  This keeps multimodal benchmarking aligned with runtimes that already operate
+     *  on prepared image embeddings and token IDs.
+     */
+    bool prepareExternalMultimodalInputs(std::vector<std::vector<int32_t>> const& batchedInputIds,
+        rt::Tensor const& imageEmbeddings, std::vector<std::vector<int64_t>> const& imageGridTHWs,
+        cudaStream_t stream);
+
     /*! \brief Capture CUDA graph for the decoding step to optimize performance
      *  \param stream CUDA stream for graph capture
      *  \return True if graph was captured successfully, false otherwise

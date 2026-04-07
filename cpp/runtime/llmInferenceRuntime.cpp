@@ -610,6 +610,19 @@ bool LLMInferenceRuntime::handleRequest(
     return true;
 }
 
+bool LLMInferenceRuntime::prepareExternalMultimodalInputs(std::vector<std::vector<int32_t>> const& batchedInputIds,
+    rt::Tensor const& imageEmbeddings, std::vector<std::vector<int64_t>> const& imageGridTHWs, cudaStream_t stream)
+{
+    if (!mMultimodalRunner)
+    {
+        LOG_ERROR("LLMInferenceRuntime::prepareExternalMultimodalInputs(): multimodal runner is not available.");
+        return false;
+    }
+
+    return mMultimodalRunner->prepareExternalInputs(
+        batchedInputIds, imageGridTHWs, imageEmbeddings, mLLMEngineRunner->getRopeCosSinCacheTensor(), stream);
+}
+
 bool LLMInferenceRuntime::captureDecodingCUDAGraph(cudaStream_t stream)
 {
     int32_t const maxSupportedBatchSize = mEngineConfig.maxSupportedBatchSize;

@@ -24,13 +24,24 @@ TODO: Input/output names have been aligned with the old multimodal_export.py for
 
 from typing import Any, Optional, Tuple
 
-import modelopt.torch.quantization as mtq
 import torch
-from modelopt.torch.quantization.nn import TensorQuantizer
+import torch.nn as nn
 from transformers.models.internvl.modeling_internvl import \
     InternVLVisionAttention
 
 from ..onnx_export.onnx_utils import export_onnx
+
+try:
+    import modelopt.torch.quantization as mtq
+    from modelopt.torch.quantization.nn import TensorQuantizer
+except ModuleNotFoundError:
+    mtq = None
+
+    class TensorQuantizer(nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            raise ModuleNotFoundError(
+                "TensorRT-Edge-LLM visual quantization requires NVIDIA ModelOpt."
+            )
 
 
 class QuantInternVLVisionAttention(InternVLVisionAttention):
@@ -151,8 +162,9 @@ class QuantInternVLVisionAttention(InternVLVisionAttention):
         return attn_output, attn_weights
 
 
-mtq.register(original_cls=InternVLVisionAttention,
-             quantized_cls=QuantInternVLVisionAttention)
+if mtq is not None:
+    mtq.register(original_cls=InternVLVisionAttention,
+                 quantized_cls=QuantInternVLVisionAttention)
 
 
 class InternVLVisionModel(torch.nn.Module):
