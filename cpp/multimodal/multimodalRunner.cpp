@@ -120,5 +120,18 @@ bool MultimodalRunner::preprocessSystemPrompt(std::string const& systemPrompt, t
     return true;
 }
 
+bool MultimodalRunner::prepareExternalEmbeddings(std::vector<std::vector<int32_t>> const& batchedInputIds,
+    rt::Tensor const& externalEmbeddings, std::vector<std::vector<int64_t>> const& imageGridTHWs,
+    rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream)
+{
+    (void) batchedInputIds;
+    (void) externalEmbeddings;
+    (void) imageGridTHWs;
+    (void) ropeRotaryCosSinDevice;
+    (void) stream;
+    LOG_ERROR("Prepared external multimodal embeddings are not supported for this model type.");
+    return false;
+}
+
 } // namespace rt
 } // namespace trt_edgellm

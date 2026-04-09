@@ -89,6 +89,23 @@ public:
         = 0;
 
     /*!
+     * @brief Prepare already-computed multimodal embeddings for language-only runtime benchmarking.
+     *
+     * This is used by in-process benchmark paths that intentionally exclude visual encoder latency
+     * and feed precomputed image embeddings directly into the language runtime.
+     *
+     * @param batchedInputIds Batched token IDs containing image placeholder positions
+     * @param externalEmbeddings Precomputed visual embeddings on device
+     * @param imageGridTHWs Per-image grid shape metadata
+     * @param ropeRotaryCosSinDevice RoPE cache tensor to initialize for the current request
+     * @param stream CUDA stream
+     * @return True on success, false on failure
+     */
+    virtual bool prepareExternalEmbeddings(std::vector<std::vector<int32_t>> const& batchedInputIds,
+        rt::Tensor const& externalEmbeddings, std::vector<std::vector<int64_t>> const& imageGridTHWs,
+        rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream);
+
+    /*!
      * @brief Used for KVCache saving where we need to conduct the tokenization of the system prompt and generate
      * ND-Rope parameters for the system prompt.
      * @param systemPrompt System prompt text

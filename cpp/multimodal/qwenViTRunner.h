@@ -80,6 +80,11 @@ public:
     bool preprocess(rt::LLMGenerationRequest const& request, std::vector<std::vector<int32_t>>& batchedInputIds,
         tokenizer::Tokenizer const* tokenizer, rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream) override;
 
+    //! \brief Inject precomputed image embeddings and only prepare language-side MRoPE state.
+    bool prepareExternalEmbeddings(std::vector<std::vector<int32_t>> const& batchedInputIds,
+        rt::Tensor const& externalEmbeddings, std::vector<std::vector<int64_t>> const& imageGridTHWs,
+        rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream) override;
+
     //! \brief Encode the system prompt and generate ND-RoPE parameters for the system prompt for KVCache saving.
     //! \param[in] systemPrompt System prompt string
     //! \param[in] tokenizer Tokenizer for text processing

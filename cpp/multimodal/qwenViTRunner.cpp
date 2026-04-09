@@ -718,6 +718,81 @@ bool QwenViTRunner::preprocess(rt::LLMGenerationRequest const& request,
     return true;
 }
 
+bool QwenViTRunner::prepareExternalEmbeddings(std::vector<std::vector<int32_t>> const& batchedInputIds,
+    rt::Tensor const& externalEmbeddings, std::vector<std::vector<int64_t>> const& imageGridTHWs,
+    rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream)
+{
+    try
+    {
+        if (mConfig.numDeepstackFeatures > 0)
+        {
+            throw std::runtime_error(
+                "Prepared external embeddings are not supported for Qwen3-VL deepstack features yet.");
+        }
+
+        if (externalEmbeddings.getDeviceType() != rt::DeviceType::kGPU)
+        {
+            throw std::runtime_error("externalEmbeddings must live on GPU memory.");
+        }
+        if (externalEmbeddings.getDataType() != nvinfer1::DataType::kHALF)
+        {
+            throw std::runtime_error("externalEmbeddings must use float16/half dtype.");
+        }
+        if (externalEmbeddings.getShape().getNumDims() != 2)
+        {
+            throw std::runtime_error("externalEmbeddings must be 2D [num_image_tokens, hidden_size].");
+        }
+        if (externalEmbeddings.getShape()[1] != mConfig.outHiddenSize)
+        {
+            throw std::runtime_error("externalEmbeddings hidden size does not match visual output hidden size.");
+        }
+
+        int64_t expectedImageTokens = 0;
+        for (auto const& grid : imageGridTHWs)
+        {
+            if (grid.size() != 3)
+            {
+                throw std::runtime_error("imageGridTHWs entries must be [T, H, W].");
+            }
+            int64_t const totalSeqLength = grid[0] * grid[1] * grid[2];
+            int64_t const mergedTokens = totalSeqLength / (mConfig.mergeSize * mConfig.mergeSize);
+            expectedImageTokens += mergedTokens;
+        }
+
+        int64_t const providedImageTokens = externalEmbeddings.getShape()[0];
+        if (providedImageTokens != expectedImageTokens)
+        {
+            throw std::runtime_error("externalEmbeddings token count does not match imageGridTHWs.");
+        }
+
+        int64_t const maxImageTokens = mConfig.maxHW / (mConfig.mergeSize * mConfig.mergeSize);
+        if (providedImageTokens > maxImageTokens)
+        {
+            throw std::runtime_error("externalEmbeddings exceed the maximum image token capacity.");
+        }
+
+        mOutputEmbedding.reshape({providedImageTokens, mConfig.outHiddenSize});
+        if (providedImageTokens > 0)
+        {
+            size_t const bytes = static_cast<size_t>(providedImageTokens * mConfig.outHiddenSize)
+                * rt::utils::getTypeSize(externalEmbeddings.getDataType());
+            CUDA_CHECK(cudaMemcpyAsync(mOutputEmbedding.rawPointer(), externalEmbeddings.rawPointer(), bytes,
+                cudaMemcpyDeviceToDevice, stream));
+        }
+
+        mMultimodalMetrics.recordRun(static_cast<int64_t>(imageGridTHWs.size()), providedImageTokens);
+        generateMropeParams(batchedInputIds, imageGridTHWs, ropeRotaryCosSinDevice, stream);
+        mLastImageGridTHWs = imageGridTHWs;
+    }
+    catch (std::exception const& e)
+    {
+        LOG_ERROR("QwenViTRunner::prepareExternalEmbeddings() failed: %s", e.what());
+        return false;
+    }
+
+    return true;
+}
+
 bool QwenViTRunner::preprocessSystemPrompt(std::string const& systemPrompt, tokenizer::Tokenizer const* tokenizer,
     rt::Tensor& ropeRotaryCosSinDevice, cudaStream_t stream)
 {
