@@ -29,8 +29,11 @@
 #include "profiling/nvtx_wrapper.h"
 #include "profiling/timer.h"
 #include "sampler/sampling.h"
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <functional>
+#include <nlohmann/json.hpp>
 #include <string>
 
 using namespace nvinfer1;
@@ -44,6 +47,58 @@ std::tuple<std::string, std::string> keySystemPromptWithLoraWeights(
     std::string const& systemPrompt, std::string const& loraWeightsName)
 {
     return std::make_tuple(systemPrompt, loraWeightsName);
+}
+
+std::string normalizeModelTypeString(std::string value)
+{
+    value.erase(std::remove_if(value.begin(), value.end(),
+                    [](unsigned char c) { return std::isspace(c); }),
+        value.end());
+    std::transform(value.begin(), value.end(), value.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return value;
+}
+
+bool configIndicatesLlavaPreparedOnly(std::string const& multimodalEngineDir)
+{
+    std::ifstream configFileStream(multimodalEngineDir + "/config.json");
+    if (!configFileStream.is_open())
+    {
+        return false;
+    }
+
+    nlohmann::json jsonConfig;
+    try
+    {
+        jsonConfig = nlohmann::json::parse(configFileStream);
+    }
+    catch (...)
+    {
+        return false;
+    }
+
+    if (normalizeModelTypeString(jsonConfig.value("model_type", std::string{})) == "llava")
+    {
+        return true;
+    }
+
+    if (!jsonConfig.contains("architectures") || !jsonConfig["architectures"].is_array())
+    {
+        return false;
+    }
+
+    for (auto const& architecture : jsonConfig["architectures"])
+    {
+        if (!architecture.is_string())
+        {
+            continue;
+        }
+        if (normalizeModelTypeString(architecture.get<std::string>()).find("llava") != std::string::npos)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -176,17 +231,28 @@ LLMInferenceRuntime::LLMInferenceRuntime(std::string const& engineDir, std::stri
     // Optional: Setup multimodal engine runner
     if (!multimodalEngineDir.empty())
     {
-        try
+        if (configIndicatesLlavaPreparedOnly(multimodalEngineDir))
         {
-            mMultimodalRunner = MultimodalRunner::create(
-                multimodalEngineDir, mEngineConfig.maxSupportedBatchSize, mEngineConfig.maxKVCacheCapacity, stream);
+            mPreparedExternalMultimodalOnly = true;
+            LOG_INFO(
+                "Detected Llava prepared-only multimodal config at %s. Skip visual runner initialization and expect "
+                "prepared external embeddings from caller.",
+                multimodalEngineDir.c_str());
         }
-        catch (std::exception const& e)
+        else
         {
-            LOG_ERROR("Failed to initialize MultimodalRunner: %s", e.what());
-            throw std::runtime_error("Failed to initialize MultimodalRunner: " + std::string(e.what()));
+            try
+            {
+                mMultimodalRunner = MultimodalRunner::create(
+                    multimodalEngineDir, mEngineConfig.maxSupportedBatchSize, mEngineConfig.maxKVCacheCapacity, stream);
+            }
+            catch (std::exception const& e)
+            {
+                LOG_ERROR("Failed to initialize MultimodalRunner: %s", e.what());
+                throw std::runtime_error("Failed to initialize MultimodalRunner: " + std::string(e.what()));
+            }
+            LOG_INFO("MultimodalRunner successfully loaded and initialized multimodal engine.");
         }
-        LOG_INFO("MultimodalRunner successfully loaded and initialized multimodal engine.");
     }
 }
 
@@ -475,8 +541,15 @@ bool LLMInferenceRuntime::handleRequest(
     int32_t const prefillSequenceLength = mInputIds.getShape()[1];
     mInputsEmbeds.reshape({activeBatchSize, prefillSequenceLength, mEngineConfig.hiddenSize});
 
-    rt::OptionalInputTensor multimodalEmbeddings
-        = mMultimodalRunner ? std::optional{std::ref(mMultimodalRunner->getOutputEmbedding())} : std::nullopt;
+    rt::OptionalInputTensor multimodalEmbeddings = std::nullopt;
+    if (mMultimodalRunner)
+    {
+        multimodalEmbeddings = std::optional{std::ref(mMultimodalRunner->getOutputEmbedding())};
+    }
+    else if (!request.inputTokenIds.empty() && mHasPreparedExternalMultimodalEmbeddings)
+    {
+        multimodalEmbeddings = std::optional{std::ref(mPreparedExternalMultimodalEmbeddings)};
+    }
 
     if (multimodalEmbeddings.has_value())
     {
@@ -616,13 +689,98 @@ bool LLMInferenceRuntime::prepareExternalMultimodalInputs(
 {
     if (!mMultimodalRunner)
     {
-        LOG_ERROR("LLMInferenceRuntime::prepareExternalMultimodalInputs(): no multimodal runner is available.");
-        return false;
+        if (!mPreparedExternalMultimodalOnly)
+        {
+            LOG_ERROR("LLMInferenceRuntime::prepareExternalMultimodalInputs(): no multimodal runner is available.");
+            return false;
+        }
+        if (mEngineConfig.numDeepstackFeatures > 0)
+        {
+            LOG_ERROR(
+                "LLMInferenceRuntime::prepareExternalMultimodalInputs(): prepared-only fallback does not support "
+                "deepstack features.");
+            return false;
+        }
+        if (multimodalEmbeddings.getDeviceType() != rt::DeviceType::kGPU)
+        {
+            LOG_ERROR(
+                "LLMInferenceRuntime::prepareExternalMultimodalInputs(): multimodalEmbeddings must live on GPU.");
+            return false;
+        }
+        if (multimodalEmbeddings.getDataType() != nvinfer1::DataType::kHALF)
+        {
+            LOG_ERROR(
+                "LLMInferenceRuntime::prepareExternalMultimodalInputs(): multimodalEmbeddings must use FP16.");
+            return false;
+        }
+        if (multimodalEmbeddings.getShape().getNumDims() != 2)
+        {
+            LOG_ERROR(
+                "LLMInferenceRuntime::prepareExternalMultimodalInputs(): multimodalEmbeddings must be 2D.");
+            return false;
+        }
+        if (multimodalEmbeddings.getShape()[1] != mEngineConfig.hiddenSize)
+        {
+            LOG_ERROR(
+                "LLMInferenceRuntime::prepareExternalMultimodalInputs(): hidden size mismatch for prepared "
+                "multimodal embeddings.");
+            return false;
+        }
     }
     if (batchedInputIds.empty())
     {
         LOG_ERROR("LLMInferenceRuntime::prepareExternalMultimodalInputs(): batchedInputIds must not be empty.");
         return false;
+    }
+
+    if (!mMultimodalRunner)
+    {
+        int64_t const numImageTokens = multimodalEmbeddings.getShape()[0];
+        if (numImageTokens <= 0)
+        {
+            LOG_ERROR(
+                "LLMInferenceRuntime::prepareExternalMultimodalInputs(): prepared multimodal embeddings are empty.");
+            return false;
+        }
+
+        bool sawImageToken = false;
+        for (auto const& inputIds : batchedInputIds)
+        {
+            for (int32_t const tokenId : inputIds)
+            {
+                if (tokenId < mEngineConfig.vocabSize)
+                {
+                    continue;
+                }
+                sawImageToken = true;
+                int64_t const visualTokenId = static_cast<int64_t>(tokenId) - mEngineConfig.vocabSize;
+                if (visualTokenId < 0 || visualTokenId >= numImageTokens)
+                {
+                    LOG_ERROR(
+                        "LLMInferenceRuntime::prepareExternalMultimodalInputs(): image token id %d exceeds provided "
+                        "prepared embedding count %ld.",
+                        tokenId, numImageTokens);
+                    return false;
+                }
+            }
+        }
+
+        if (!sawImageToken)
+        {
+            LOG_ERROR(
+                "LLMInferenceRuntime::prepareExternalMultimodalInputs(): no image token placeholders were found.");
+            return false;
+        }
+
+        mPreparedExternalMultimodalEmbeddings = rt::Tensor({numImageTokens, mEngineConfig.hiddenSize},
+            rt::DeviceType::kGPU, nvinfer1::DataType::kHALF,
+            "LLMInferenceRuntime::mPreparedExternalMultimodalEmbeddings");
+        size_t const bytes = static_cast<size_t>(numImageTokens * mEngineConfig.hiddenSize)
+            * rt::utils::getTypeSize(multimodalEmbeddings.getDataType());
+        CUDA_CHECK(cudaMemcpyAsync(mPreparedExternalMultimodalEmbeddings.rawPointer(), multimodalEmbeddings.rawPointer(),
+            bytes, cudaMemcpyDeviceToDevice, stream));
+        mHasPreparedExternalMultimodalEmbeddings = true;
+        return true;
     }
 
     return mMultimodalRunner->prepareExternalEmbeddings(

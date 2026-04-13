@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <string>
 
 namespace trt_edgellm
@@ -27,6 +29,7 @@ namespace multimodal
 //! Enum for supported multimodal model types
 enum class ModelType
 {
+    LLAVA,      //!< Llava/Qwen2.5-VL-0.5B prepared multimodal path
     QWEN2_VL,   //!< Qwen2-VL model
     QWEN2_5_VL, //!< Qwen2.5-VL model
     QWEN3_VL,   //!< Qwen3-VL model
@@ -40,15 +43,24 @@ enum class ModelType
 //! @return Corresponding ModelType enum value
 inline ModelType stringToModelType(std::string const& modelTypeStr)
 {
-    if (modelTypeStr == "qwen2_vl")
+    std::string normalized = modelTypeStr;
+    normalized.erase(std::remove_if(normalized.begin(), normalized.end(),
+                         [](unsigned char c) { return std::isspace(c); }),
+        normalized.end());
+    std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+    if (normalized == "llava")
+        return ModelType::LLAVA;
+    if (normalized == "qwen2_vl")
         return ModelType::QWEN2_VL;
-    if (modelTypeStr == "qwen2_5_vl")
+    if (normalized == "qwen2_5_vl")
         return ModelType::QWEN2_5_VL;
-    if (modelTypeStr == "qwen3_vl")
+    if (normalized == "qwen3_vl")
         return ModelType::QWEN3_VL;
-    if (modelTypeStr == "internvl" || modelTypeStr == "internvl_vision")
+    if (normalized == "internvl" || normalized == "internvl_vision")
         return ModelType::INTERNVL;
-    if (modelTypeStr == "phi4mm")
+    if (normalized == "phi4mm")
         return ModelType::PHI4MM;
     return ModelType::UNKNOWN;
 }

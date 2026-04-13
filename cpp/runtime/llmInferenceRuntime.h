@@ -78,6 +78,16 @@ public:
         rt::Tensor const& multimodalEmbeddings, std::vector<std::vector<int64_t>> const& imageGridTHWs,
         cudaStream_t stream);
 
+    //! Explicitly enable/disable prepared-external-embeddings-only mode.
+    void setPreparedExternalMultimodalOnly(bool enabled)
+    {
+        mPreparedExternalMultimodalOnly = enabled;
+        if (!enabled)
+        {
+            mHasPreparedExternalMultimodalEmbeddings = false;
+        }
+    }
+
     /*! \brief Capture CUDA graph for the decoding step to optimize performance
      *  \param stream CUDA stream for graph capture
      *  \return True if graph was captured successfully, false otherwise
@@ -138,6 +148,9 @@ private:
     std::unique_ptr<LLMEngineRunner> mLLMEngineRunner{nullptr};   //!< LLM engine runner instance
     std::unique_ptr<MultimodalRunner> mMultimodalRunner{nullptr}; //!< Multimodal runner instance (optional)
     std::unique_ptr<tokenizer::Tokenizer> mTokenizer{nullptr};    //!< Tokenizer instance
+    rt::Tensor mPreparedExternalMultimodalEmbeddings{}; //!< Prepared external embeddings for llava-style inputs
+    bool mPreparedExternalMultimodalOnly{false};        //!< Skip visual runner and rely on prepared embeddings only
+    bool mHasPreparedExternalMultimodalEmbeddings{false}; //!< Whether prepared embeddings are currently available
     hash_utils::HashMap<std::tuple<std::string, std::string>, SystemPromptKVCache>
         mSystemPromptKVCache{}; //!< Cache of system prompts / LORA weights and their KV caches
 
